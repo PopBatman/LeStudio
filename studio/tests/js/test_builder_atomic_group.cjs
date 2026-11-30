@@ -105,6 +105,27 @@ sections.step(1);
 sections.step(1);
 assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-2','section-1','new-section']);
 
+// Inline text editing uses one block_edit gesture and preserves the placement.
+const inline = fixture();
+const heading = inline.page.sections[0].blocks[0];
+heading.definition.key = 'heading';
+heading.props = {text:'Ancien titre',level:2};
+const beforeEdit = structuredClone(heading);
+const edit = {action:'block_edit',id:heading.id,definition:heading.definition,
+  props:{...heading.props,text:'Un titre plus long\nSur deux lignes'}};
+inline.preview(edit);
+assert.deepEqual(inline.page.sections[0].blocks[0],beforeEdit);
+assert.equal(inline.history.length,0);
+inline.commit(edit,heading.id);
+assert.equal(inline.page.sections[0].blocks[0].props.text,edit.props.text);
+assert.equal(inline.page.sections[0].blocks[0].props.level,2);
+assert.equal(inline.page.sections[0].blocks[0].id,beforeEdit.id);
+assert.deepEqual(inline.page.sections[0].blocks[0].placement,beforeEdit.placement);
+inline.step(-1);
+assert.deepEqual(inline.page.sections[0].blocks[0],beforeEdit);
+inline.step(1);
+assert.equal(inline.page.sections[0].blocks[0].props.text,edit.props.text);
+
 // Compile the actual editor script without executing DOM code.
 new vm.Script(fs.readFileSync(path.resolve(__dirname, '../../static/ui/builder-edit.js'), 'utf8'));
 console.log('T02 JS atomic-gesture model and section commands: PASS');
