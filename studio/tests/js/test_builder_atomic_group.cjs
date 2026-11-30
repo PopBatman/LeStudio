@@ -106,10 +106,12 @@ sections.step(1);
 assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-2','section-1','new-section']);
 
 // Inline text editing uses one block_edit gesture and preserves the placement.
-const inline = fixture();
+const inlineData = structuredClone(fixture().data);
+inlineData.page.sections[0].blocks[0].definition.key = 'heading';
+inlineData.page.sections[0].blocks[0].props = {text:'Ancien titre',level:2};
+inlineData.definitions.push({scope:'global',key:'heading',version:1,renderer:'heading',label:'Titre'});
+const inline = new Model(inlineData);
 const heading = inline.page.sections[0].blocks[0];
-heading.definition.key = 'heading';
-heading.props = {text:'Ancien titre',level:2};
 const beforeEdit = structuredClone(heading);
 const edit = {action:'block_edit',id:heading.id,definition:heading.definition,
   props:{...heading.props,text:'Un titre plus long\nSur deux lignes'}};
