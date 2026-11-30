@@ -52,7 +52,12 @@
 .be-node[data-guide=refus] {outline:3px dashed #a2311a}
 .be-node[data-guide]::before {content:attr(data-guide);position:absolute;top:0;right:0;background:#244f3c;color:#fff;font-size:.8rem;padding:.1rem .4rem}
 .be-children {position:relative;display:flex;flex-direction:column;margin-top:.3rem}
-.be-content {cursor:text}.be-content :is(h1,h2,h3,h4,h5,h6,p){margin:.5rem 0!important}
+.be-content {cursor:text;user-select:text}.be-content :is(h1,h2,h3,h4,h5,h6,p){margin:.5rem 0!important}
+.be-inline-form {min-width:0;margin:.35rem 0}
+#be-work .be-inline-form textarea {font:inherit;color:inherit;background:transparent;min-height:3.5rem;line-height:1.4;border:1px solid var(--be-violet);border-radius:4px;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere}
+#be-work .be-inline-form[data-renderer=heading] textarea {font-weight:650;font-size:clamp(1.05rem,2.2vw,1.65rem)}
+#be-work .be-inline-form button {margin:.3rem .4rem .1rem 0}
+#be-work textarea:focus-visible {outline:2px solid var(--be-violet);outline-offset:2px}
 .be-content img {max-width:100%;max-height:220px;object-fit:contain}
 .be-preview-button {display:inline-block;margin-top:.4rem;border-radius:4px;background:var(--be-accent);color:var(--be-background);border:2px solid var(--be-accent);padding:.3rem .7rem}
 .be-node[data-variant=secondary] > .be-content .be-preview-button {background:transparent;color:var(--be-accent)}
