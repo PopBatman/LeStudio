@@ -68,6 +68,29 @@ class BatchTests(CatalogueTestCase):
             self.save(packet)
         self.assertEqual(CompositionRevision.objects.count(), 2)
 
+    def test_inline_heading_edit_preserves_identity_level_and_placement(self):
+        local = uid()
+        initial = self.save(self.payload(
+            {"action": "block_add", "local_id": local, "parent": self.section["id"],
+             "definition": definition("heading"), "props": {"text": "Ancien titre", "level": 2}},
+            {"action": "block_place", "id": local, "format": "base", "patch": {"width": 65}},
+        ))
+        block_id = initial["mapping"][local]
+        def find_block(revision):
+            document = CompositionRevision.objects.get(pk=revision).document
+            return next(block for block in document["pages"][0]["sections"][0]["blocks"]
+                        if block["id"] == block_id)
+        before = find_block(initial["revision"])
+        edited = self.save(self.payload(
+            {"action": "block_edit", "id": block_id, "definition": definition("heading"),
+             "props": {"text": "Un titre plus long", "level": 2}},
+            base=initial["revision"], selection=block_id,
+        ))
+        self.assertEqual(edited["selection"], block_id)
+        after = find_block(edited["revision"])
+        self.assertEqual(after, {**before, "props": {"text": "Un titre plus long", "level": 2}})
+        self.assertEqual(find_block(initial["revision"]), before)
+
     def test_atomic_error_retired_component_and_noop_legacy(self):
         temp = uid()
         cmd = {"action": "block_add", "local_id": temp, "parent": self.section["id"],
