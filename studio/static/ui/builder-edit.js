@@ -99,12 +99,12 @@
     if (editing) { tell('Confirmez ou annulez le champ en cours.'); return; }
     pending=source;
     const target=el('target');target.replaceChildren();
-    if (source.section) {
+    if (source.section || source.newSection) {
       for (const section of model.page.sections.filter(item => item.id !== source.section))
         target.add(opt(section.id,'Avant '+model.label(section)));
       target.add(opt('','À la fin de la page'));
-      el('destination').hidden=false;el('place').disabled=false;
-      tell('Choisissez la position de la section.');target.focus();return;
+      el('destination').hidden=!focus;el('place').disabled=false;
+      tell('Choisissez la position de la section.');if(focus)target.focus();return;
     }
     for (const {node:item} of model.rows().values()) {
       if (!model.container(item)) continue;
@@ -129,6 +129,13 @@
   }
   function commitDrop(parent,before) {
     if (!pending) return;
+    if(pending.newSection || pending.section){
+      const id=pending.section||crypto.randomUUID();
+      const cmd=pending.section?{action:'section_move',id}:{action:'section_add',local_id:id};
+      if(before)cmd.before=before;
+      if(pending.section&&before===id){stopPlacement();return;}
+      gesture(cmd,id,pending.section?'Section déplacée.':'Section ajoutée.');return;
+    }
     const moving=pending.moving;
     if (moving) {
       const cmd={action:'block_move',id:moving,parent};
@@ -146,7 +153,24 @@
   function dropAt(element,y) {
     const hit=element?.closest('[data-node]');
     unmark();
-    if(!pending || !hit || !el('paper').contains(hit))return null;
+    if(!pending)return null;
+    if(pending.section||pending.newSection){
+      const paper=el('paper');
+      if(!element||!paper.contains(element))return null;
+      const section=element.closest('[data-section-node]');
+      if(!section)return {parent:null,before:null};
+      const id=section.dataset.node;
+      if(id===pending.section)return null;
+      const rect=section.getBoundingClientRect();
+      const after=y>=rect.top+rect.height/2;
+      const sections=model.page.sections;
+      const index=sections.findIndex(item=>item.id===id);
+      if(index<0)return null;
+      const before=after?sections.slice(index+1).find(item=>item.id!==pending.section)?.id:id;
+      guide=section;guide.dataset.guide=after?'après':'avant';
+      return {parent:null,before:before||null};
+    }
+    if(!hit || !el('paper').contains(hit))return null;
     const row=model.rows().get(hit.dataset.node);
     if(!row)return null;
     const box=hit.getBoundingClientRect(), fraction=(y-box.top)/Math.max(1,box.height);
@@ -162,12 +186,15 @@
   }
   function sourceFor(target) {
     if(target.closest('[disabled]'))return null;
-    const b=target.closest('[data-def],[data-move-id]');
-    return b ? b.dataset.def ? {definition:b.dataset.def} : {moving:b.dataset.moveId} : null;
+    const b=target.closest('[data-def],[data-move-id],[data-new-section],[data-section-move]');
+    if(!b)return null;
+    if(b.dataset.newSection)return {newSection:true};
+    if(b.dataset.sectionMove)return {section:b.dataset.sectionMove};
+    return b.dataset.def?{definition:b.dataset.def}:{moving:b.dataset.moveId};
   }
   root.addEventListener('dragstart',e=>{
     const src=sourceFor(e.target);if(!src || !canChange() || editing){e.preventDefault();return;}
-    startPlacement(src,false); e.dataTransfer.effectAllowed=src.moving?'move':'copy'; e.dataTransfer.setData('text/plain','Composant Studio');
+    startPlacement(src,false); e.dataTransfer.effectAllowed=(src.moving||src.section)?'move':'copy'; e.dataTransfer.setData('text/plain','Composant Studio');
   });
   el('paper').addEventListener('dragover',e=>{if(pending){e.preventDefault();dropAt(e.target,e.clientY);}});
   el('paper').addEventListener('drop',e=>{if(!pending)return;e.preventDefault();const dest=dropAt(e.target,e.clientY);if(dest)commitDrop(dest.parent,dest.before);});
@@ -253,7 +280,12 @@
       card.dataset.selected=String(item.id===selected);
       const title=button(item.blocks?model.label(item):def?.label||item.definition.key,()=>pick(item.id,true));title.className='be-title';
       card.append(title);
-      if(!item.blocks){
+      if(item.blocks){
+        card.dataset.sectionNode='true';
+        const grip=button('⠿',()=>startPlacement({section:item.id},true));
+        grip.className='be-grip';grip.dataset.sectionMove=item.id;grip.draggable=true;
+        grip.setAttribute('aria-label','Déplacer '+model.label(item));card.append(grip);
+      }else{
         const grip=button('⠿',()=>startPlacement({moving:item.id},true));grip.className='be-grip';grip.dataset.moveId=item.id;grip.draggable=true;grip.setAttribute('aria-label','Déplacer '+model.label(item));card.append(grip);
       }
       if(item.id===selected&&editing)card.append(entryForm(item,def));
@@ -425,6 +457,8 @@
     el('save').textContent=saving?'Enregistrement…':retry?'Réessayer la sauvegarde':'Enregistrer';
     el('close').disabled=saving||Boolean(retry);
     el('tools').hidden=!row;
+    el('options').disabled=!row;
+    if(!row)el('inspector').open=false;
     el('selection').textContent=item?model.label(item):'Sélectionnez un bloc.';
     el('edit').disabled=!allow||editing||!def||def.renderer==='article'||def.renderer==='container';
     el('copy').disabled=!allow||editing||!def;
@@ -461,6 +495,7 @@
     if(saving||retry||!abandon())return;
     active=false;editing=false;model.cursor=0;model.history=[];model.page=structuredClone(data.page);
     selected=null;stopPlacement();conflicted=false;el('conflict').hidden=true;
+    el('inspector').open=false;
     el('work').hidden=true;el('open').hidden=false;shell.classList.remove('be-active');tell('');el('open').focus();
   }
   function collectCopy(item,ids){ids[item.id]=crypto.randomUUID();item.children.forEach(c=>collectCopy(c,ids));}
@@ -481,7 +516,25 @@
   el('open').onclick=()=>open(document.getElementById('canvas-uuid')?.textContent);
   el('close').onclick=close;
   el('search').oninput=catalog;el('category').onchange=catalog;
-  el('section').onclick=()=>{const id=crypto.randomUUID();gesture({action:'section_add',local_id:id},id,'Section ajoutée.');};
+  el('section').onclick=()=>startPlacement({newSection:true},true);
+  function openOptions(){
+    if(!current())return;
+    el('inspector').open=true;
+    el('inspector').querySelector('summary').focus();
+  }
+  el('options').onclick=()=>{
+    if(el('inspector').open){el('inspector').open=false;return;}
+    openOptions();
+  };
+  el('inspector').addEventListener('toggle',()=>{
+    el('options').setAttribute('aria-expanded',String(el('inspector').open));
+  });
+  el('paper').addEventListener('contextmenu',e=>{
+    if(editing||e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+    const target=e.target.closest('[data-node]');
+    if(!target||!model.rows().has(target.dataset.node))return;
+    e.preventDefault();pick(target.dataset.node);openOptions();
+  });
   el('edit').onclick=()=>editItem(selected);
   el('before').onclick=()=>{
     const id=crypto.randomUUID();gesture({action:'section_add',local_id:id,before:selected},id,'Section insérée.');
@@ -489,11 +542,7 @@
   el('move').onclick=()=>startPlacement(current().node.blocks?{section:selected}:{moving:selected},true);
   el('cancel-drop').onclick=()=>{stopPlacement();focusSelection();};
   el('place').onclick=()=>{
-    if(pending?.section){
-      const cmd={action:'section_move',id:pending.section};
-      if(el('target').value)cmd.before=el('target').value;
-      gesture(cmd,cmd.id,'Section déplacée.');return;
-    }
+    if(pending?.section||pending?.newSection){commitDrop(null,el('target').value||null);return;}
     const [parent,before]=el('target').value.split('/');if(parent)commitDrop(parent,before);
   };
   el('copy').onclick=()=>{
@@ -532,6 +581,7 @@
     if(e.key==='Escape'){
       if(pending){stopPlacement();focusSelection();tell('Placement annulé.');}
       else if(editing)endEntry();
+      else if(el('inspector').open){el('inspector').open=false;el('options').focus();}
     }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,textarea,select')&&active){e.preventDefault();history(e.shiftKey?1:-1);}
   });
