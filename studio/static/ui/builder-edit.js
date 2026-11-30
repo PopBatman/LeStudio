@@ -11,7 +11,7 @@
   const category = renderer => ({button:'Action',container:'Structure'})[renderer] || 'Contenu';
   const glyph = renderer => ({heading:'H',text:'¶',image:'▧',button:'▰',container:'▦',signature:'✎',article:'≡'})[renderer] || '◇';
   const formats = {base:'Bureau',tablet:'Tablette',mobile:'Mobile'};
-  let selected = null, editing = false, pending = null, guide = null, active = false;
+  let selected = null, editing = false, inlineEditing = false, pending = null, guide = null, active = false;
   let locked = false, denied = false, conflicted = false, retry = null, saving = false, leaving = false;
   let accessCheck = 0, accessPending = false;
   const paused = document.createElement('p');
@@ -89,10 +89,11 @@
       b.style.paddingInlineStart = (.5 + Math.min(3,depth*.55))+'rem';list.append(b);
     }
   }
-  function pick(id,focus=false) {
+  function pick(id,focus=false,preservePaper=false) {
     if (editing && id===selected) return;
     if (editing && !window.confirm('Abandonner la saisie de ce bloc ?')) return;
-    selected=id;editing=false;stopPlacement();draw();if(focus)focusSelection();
+    const keep=preservePaper&&!editing;
+    selected=id;editing=false;stopPlacement();draw(!keep);if(focus)focusSelection();
   }
   function startPlacement(source, focus) {
     if (!canChange()) return;
@@ -197,7 +198,8 @@
     startPlacement(src,false); e.dataTransfer.effectAllowed=(src.moving||src.section)?'move':'copy'; e.dataTransfer.setData('text/plain','Composant Studio');
   });
   el('paper').addEventListener('dragover',e=>{if(pending){e.preventDefault();dropAt(e.target,e.clientY);}});
-  el('paper').addEventListener('drop',e=>{if(!pending)return;e.preventDefault();const dest=dropAt(e.target,e.clientY);if(dest)commitDrop(dest.parent,dest.before);});
+  el('paper').addEventListener('drop',e=>{if(!pending)return;e.preventDefault();const dest=dropAt(e.target,e.clientY);if(dest)commitDrop(dest.parent,dest.before);else {stopPlacement();tell('Dépôt annulé : destination indisponible.');}});
+  el('paper').addEventListener('dragleave',e=>{if(pending&&!el('paper').contains(e.relatedTarget))unmark();});
   root.addEventListener('dragend',stopPlacement);
   let touch=null, suppressClickOn=null;
   root.addEventListener('pointerdown',e=>{
@@ -222,7 +224,9 @@
     }
     touch=null;
   });
-  root.addEventListener('pointercancel',e=>{if(touch && touch.id===e.pointerId){touch=null;stopPlacement();}});
+  function cancelTouch(e){if(touch && touch.id===e.pointerId){touch=null;stopPlacement();tell('Placement annulé.');}}
+  root.addEventListener('pointercancel',cancelTouch);
+  root.addEventListener('lostpointercapture',cancelTouch);
   root.addEventListener('click',e=>{if(suppressClickOn?.contains(e.target)){e.preventDefault();e.stopPropagation();} },true);
 
   function validDestination(value) {
@@ -232,11 +236,13 @@
     const name=host[1].replace(/\.$/,'');
     return name.length<=253 && name.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s));
   }
-  function entryForm(item,def) {
+  function entryForm(item,def,inline=false) {
     const form=node('form');form.id='be-fields';form.setAttribute('aria-label','Modifier '+def.label);
+    if(inline){form.className='be-inline-form';form.dataset.renderer=def.renderer;}
     const fields={};
     const labels={text:'Texte',label:'Libellé du bouton',url:'Destination HTTPS',alt:'Texte alternatif',media:'Média du site',level:'Niveau de titre'};
     for(const [key,type] of Object.entries(def.props)) {
+      if(inline && key!=='text')continue;
       let input;
       if(key==='level') input=makeField(form,labels[key],key,item.props[key],Array.from({length:6},(_,i)=>[i+1,'H'+(i+1)]));
       else if(key==='media') input=makeField(form,labels[key],key,item.props.media?.ref_id,data.medias.map(m=>[m.id,m.label]));
@@ -249,6 +255,10 @@
       input.required=true;fields[key]=input;
     }
     const apply=node('button','Confirmer');apply.className='be-primary';apply.type='submit';form.append(apply,button('Annuler la saisie',endEntry));
+    if(inline){
+      form.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){e.preventDefault();form.requestSubmit();}});
+      form.append(node('p','Ctrl/⌘ + Entrée pour confirmer · Échap pour annuler','be-caption'));
+    }
     form.onsubmit=e=>{
       e.preventDefault();
       for(const [key,field] of Object.entries(fields)) {
@@ -263,11 +273,12 @@
     return form;
   }
   function endEntry(){editing=false;draw();focusSelection();}
-  function editItem(id) {
+  function editItem(id,inline=false) {
     const row=model.rows().get(id),d=row&&!row.node.blocks&&model.definition(row.node.definition);
     if (!canChange()||!d||!['heading','text','signature','button','image'].includes(d.renderer))return;
     if(editing && (selected===id || !window.confirm('Abandonner la saisie de ce bloc ?'))) return;
-    selected=id;editing=true;stopPlacement();draw();
+    selected=id;editing=true;inlineEditing=inline&&['heading','text','signature'].includes(d.renderer);
+    el('inspector').open=false;stopPlacement();draw();
     el('paper').querySelector('#be-fields input,#be-fields textarea,#be-fields select')?.focus();
   }
   function renderPage() {
@@ -288,7 +299,7 @@
       }else{
         const grip=button('⠿',()=>startPlacement({moving:item.id},true));grip.className='be-grip';grip.dataset.moveId=item.id;grip.draggable=true;grip.setAttribute('aria-label','Déplacer '+model.label(item));card.append(grip);
       }
-      if(item.id===selected&&editing)card.append(entryForm(item,def));
+      if(item.id===selected&&editing)card.append(entryForm(item,def,inlineEditing));
       else if(container){
         const layout=item.layout||item.props.layout;
         const rules={...layout?.base,...layout?.[fmt]};
@@ -312,7 +323,9 @@
           const tag=def?.renderer==='heading'?'h'+Math.min(6,Math.max(1,props.level||2)):def?.renderer==='button'?'span':'p';
           content.append(node(tag,props.text||props.label||def?.label||'Référence indisponible',def?.renderer==='button'?'be-preview-button':''));
         }
-        content.onclick=()=>editItem(item.id);card.append(content);
+        content.onclick=()=>{if(!editing&&selected!==item.id)pick(item.id,false,true);};
+        content.ondblclick=()=>editItem(item.id,true);
+        card.append(content);
       }
       const placement=model.placement(item,fmt);
       if(placement.mode==='free'){
@@ -443,7 +456,7 @@
     inheritance(form,'block_place',item.placement?.[fmt],{mode:'Mode',span:'Portée',width:'Largeur (%)',height:'Hauteur (px)',x:'X (%)',y:'Y (px)',z:'Plan'});
     if(fmt!=='base')form.append(button('Hériter du bureau',()=>gesture({action:'block_place',id:item.id,format:fmt,patch:{},clear:Object.keys(item.placement?.[fmt]||{})},item.id,'Placement hérité du bureau.')));
   }
-  function draw(){
+  function draw(render=true){
     const rows=model.rows();
     if(!rows.has(selected)){selected=null;editing=false;}
     const row=rows.get(selected),item=row?.node;
@@ -480,7 +493,10 @@
       }
     }
     el('section').disabled=!allow||editing;
-    catalog();layerList(rows);renderPage();settings(row);
+    catalog();layerList(rows);
+    if(render)renderPage();
+    else for(const element of el('paper').querySelectorAll('[data-node]'))element.dataset.selected=String(element.dataset.node===selected);
+    settings(row);
   }
   function open(id) {
     if(locked||denied||accessPending||el('open').disabled)return false;
@@ -578,12 +594,12 @@
   };
   el('format').onchange=()=>changeFormat(widths[actionFormat()],actionFormat());
   root.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){
-      if(pending){stopPlacement();focusSelection();tell('Placement annulé.');}
-      else if(editing)endEntry();
+    if(e.key==='Escape'&&!e.isComposing){
+      if(pending){touch=null;stopPlacement();focusSelection();tell('Placement annulé.');}
+      else if(editing){e.preventDefault();endEntry();}
       else if(el('inspector').open){el('inspector').open=false;el('options').focus();}
     }
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,textarea,select')&&active){e.preventDefault();history(e.shiftKey?1:-1);}
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!e.target.closest('input,textarea,select,[contenteditable=true]')&&active){e.preventDefault();history(e.shiftKey?1:-1);}
   });
   function conflict(title,message,canReload){
     el('conflict').hidden=false;el('conflict-label').textContent=title;el('conflict-text').textContent=message;
