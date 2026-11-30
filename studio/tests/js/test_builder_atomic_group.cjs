@@ -90,4 +90,21 @@ assert.deepEqual(transfer.page.sections[1].blocks.map(b => b.id), ['a']);
 transfer.step(-1);
 assert.deepEqual(transfer.page.sections[0].blocks.map(b => b.id), ['a', 'b']);
 
-console.log('T02 JS atomic-gesture model: PASS');
+// The new library tile and section handles reuse these existing commands.
+const sections = fixture();
+sections.commit({action:'section_add', local_id:'new-section', before:'section-2'}, 'new-section');
+assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-1','new-section','section-2']);
+sections.commit({action:'section_move', id:'section-2', before:'section-1'}, 'section-2');
+assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-2','section-1','new-section']);
+sections.step(-1);
+assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-1','new-section','section-2']);
+sections.step(-1);
+assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-1','section-2']);
+assert.deepEqual(sections.page.sections[0].blocks.map(b=>b.id), ['a','b']);
+sections.step(1);
+sections.step(1);
+assert.deepEqual(sections.page.sections.map(s=>s.id), ['section-2','section-1','new-section']);
+
+// Compile the actual editor script without executing DOM code.
+new vm.Script(fs.readFileSync(path.resolve(__dirname, '../../static/ui/builder-edit.js'), 'utf8'));
+console.log('T02 JS atomic-gesture model and section commands: PASS');
